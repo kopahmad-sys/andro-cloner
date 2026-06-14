@@ -10,9 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1304,6 +1306,92 @@ fun SyncAndBackupTab(
     }
 }
 
+data class InstalledAppInfo(
+    val appName: String,
+    val packageName: String,
+    val webUrl: String,
+    val iconSymbol: String,
+    val colorHex: String
+)
+
+fun getInstalledApps(context: Context): List<InstalledAppInfo> {
+    val pm = context.packageManager
+    val packages = try {
+        pm.getInstalledPackages(0)
+    } catch (e: Exception) {
+        emptyList()
+    }
+    val userApps = mutableListOf<InstalledAppInfo>()
+    for (pkg in packages) {
+        val ai = pkg.applicationInfo
+        if (ai != null) {
+            val isSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+            if (!isSystem && pkg.packageName != context.packageName) {
+                val appName = ai.loadLabel(pm).toString()
+                val packageName = pkg.packageName
+                val webUrl = when {
+                    packageName.contains("whatsapp") -> "https://web.whatsapp.com"
+                    packageName.contains("facebook") -> "https://m.facebook.com"
+                    packageName.contains("instagram") -> "https://www.instagram.com"
+                    packageName.contains("twitter") || packageName.contains("x.android") -> "https://x.com"
+                    packageName.contains("telegram") -> "https://web.telegram.org"
+                    packageName.contains("linkedin") -> "https://www.linkedin.com"
+                    packageName.contains("reddit") -> "https://www.reddit.com"
+                    packageName.contains("youtube") -> "https://m.youtube.com"
+                    packageName.contains("discord") -> "https://discord.com/app"
+                    packageName.contains("pinterest") -> "https://www.pinterest.com"
+                    else -> {
+                        val cleanLabel = appName.lowercase().replace(" ", "")
+                        "https://$cleanLabel.com"
+                    }
+                }
+                val iconSymbol = when {
+                    packageName.contains("chat") || packageName.contains("whatsapp") -> "chat"
+                    packageName.contains("telegram") -> "chat"
+                    packageName.contains("mail") -> "email"
+                    packageName.contains("browser") || packageName.contains("chrome") -> "language"
+                    packageName.contains("game") -> "gamepad"
+                    packageName.contains("office") || packageName.contains("job") || packageName.contains("work") -> "work"
+                    else -> "forum"
+                }
+                val colors = listOf("#FF6200EE", "#FF03DAC5", "#FF25D366", "#FF0088CC", "#FFE1306C", "#FF5865F2")
+                val colorHex = colors[kotlin.math.abs(packageName.hashCode()) % colors.size]
+
+                userApps.add(
+                    InstalledAppInfo(
+                        appName = appName,
+                        packageName = packageName,
+                        webUrl = webUrl,
+                        iconSymbol = iconSymbol,
+                        colorHex = colorHex
+                    )
+                )
+            }
+        }
+    }
+    userApps.sortBy { it.appName.lowercase() }
+    
+    // Always append high-fidelity shortcuts for popular apps to ensure some apps are present
+    val defaultList = listOf(
+        InstalledAppInfo("WhatsApp Mobile", "com.whatsapp", "https://web.whatsapp.com", "chat", "#FF25D366"),
+        InstalledAppInfo("Facebook Social", "com.facebook.katana", "https://m.facebook.com", "forum", "#FF0088CC"),
+        InstalledAppInfo("Instagram", "com.instagram.android", "https://www.instagram.com", "language", "#FFE1306C"),
+        InstalledAppInfo("Telegram Cloud", "org.telegram.messenger", "https://web.telegram.org", "chat", "#FF0088CC"),
+        InstalledAppInfo("X Corp Workspace", "com.twitter.android", "https://x.com", "forum", "#FF5865F2"),
+        InstalledAppInfo("Discord Voice", "com.discord", "https://discord.com/app", "gamepad", "#FF5865F2"),
+        InstalledAppInfo("LinkedIn Pro", "com.linkedin.android", "https://www.linkedin.com", "work", "#FF0088CC")
+    )
+    
+    val existingPacks = userApps.map { it.packageName }.toSet()
+    for (defApp in defaultList) {
+        if (!existingPacks.contains(defApp.packageName)) {
+            userApps.add(defApp)
+        }
+    }
+    
+    return userApps
+}
+
 @Composable
 fun CreateCloneWizardDialog(
     onDismiss: () -> Unit,
@@ -1343,6 +1431,101 @@ fun CreateCloneWizardDialog(
                     .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Dynamic Detected Installed Apps Container
+                val context = LocalContext.current
+                val apps = remember(context) { getInstalledApps(context) }
+                
+                Text(
+                    text = "AUTO-DETECT INSTALLED DEVICE APPS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+                
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(apps) { app ->
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (name.equals(app.appName, ignoreCase = true)) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .width(96.dp)
+                                .clickable {
+                                    name = app.appName
+                                    url = app.webUrl
+                                    // Assign closest color selection or custom preset
+                                    val foundColorIdx = colorOptions.indexOf(app.colorHex)
+                                    if (foundColorIdx >= 0) selectedColorIdx = foundColorIdx
+                                    val foundSymbolIdx = symbolOptions.indexOf(app.iconSymbol)
+                                    if (foundSymbolIdx >= 0) selectedSymbolIdx = foundSymbolIdx
+                                }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.sweepGradient(
+                                                listOf(
+                                                    Color(android.graphics.Color.parseColor(app.colorHex)),
+                                                    Color(android.graphics.Color.parseColor(app.colorHex)).copy(alpha = 0.6f)
+                                                )
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = getIconVector(app.iconSymbol),
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = app.appName,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "TAP TO CLONE",
+                                    fontSize = 7.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    letterSpacing = 0.2.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
