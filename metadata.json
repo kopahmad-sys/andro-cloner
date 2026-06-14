@@ -1,0 +1,6 @@
+{
+  "name": "Andro Clone",
+  "description": "A lightweight, secure, and root-free app cloner with cloud backup, biometric authentication, and dual-space sandbox support up to Android 16.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
